@@ -52,9 +52,9 @@ function profile(row: Record<string, unknown>) {
     hasAvatar: Boolean(row.avatar_bytes), status: row.status,
   };
 }
-async function createSession(memberId: string) {
+async function createSession(memberId: string, executor = db()) {
   const token = sessionToken();
-  await db().query(
+  await executor.query(
     'INSERT INTO library_member_sessions(member_id,token_hash,expires_at) VALUES($1,$2,$3)',
     [memberId, digest(token, pepper('NEXORA_SESSION_PEPPER')), new Date(Date.now() + SESSION_TTL_MS)]
   );
@@ -122,12 +122,21 @@ async function route(request: NextRequest, context: { params: Promise<{ path: st
         if (!avatarBytes.length || avatarBytes.length > 2 * 1024 * 1024) return json({ error: 'avatar_too_large' }, 413);
       }
       const passwordHash = await hashPassword(password);
-      const inserted = await db().query(
-        `INSERT INTO library_members(full_name,username,whatsapp_e164,birth_date,password_hash,avatar_mime,avatar_bytes)
-         VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-        [fullName,username,whatsapp,birthDate,passwordHash,avatarMime,avatarBytes]
-      );
-      const token = await createSession(inserted.rows[0].id);
+      const client = await db().connect();
+      let token: string;
+      try {
+        await client.query('BEGIN');
+        const inserted = await client.query(
+          `INSERT INTO library_members(full_name,username,whatsapp_e164,birth_date,password_hash,avatar_mime,avatar_bytes)
+           VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+          [fullName,username,whatsapp,birthDate,passwordHash,avatarMime,avatarBytes]
+        );
+        token = await createSession(String(inserted.rows[0].id), client);
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw error;
+      } finally { client.release(); }
       return json({ created: true, sessionToken: token, verificationRequired: true }, 201);
     }
     if (path === 'auth/login' && request.method === 'POST') {
