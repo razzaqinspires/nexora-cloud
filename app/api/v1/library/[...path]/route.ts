@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createHash, randomBytes, randomInt, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { db } from '@/lib/db';
 
@@ -87,7 +87,7 @@ async function sendOtp(phone: string, code: string, challengeId: string) {
   const secret = process.env.NEXORA_OTP_WEBHOOK_SECRET;
   if (!url || !secret || secret.length < 32) throw new Error('whatsapp_otp_provider_not_configured');
   const payload = JSON.stringify({ to: phone, code, expiresInSeconds: 300, challengeId, template: 'nexora_library_verification' });
-  const signature = createHash('sha256').update(secret + ':' + payload).digest('hex');
+  const signature = createHmac('sha256', secret).update(payload).digest('hex');
   const response = await fetch(url, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-nexora-webhook-signature': signature },
     body: payload, cache: 'no-store', signal: AbortSignal.timeout(10000),
@@ -154,7 +154,7 @@ async function route(request: NextRequest, context: { params: Promise<{ path: st
     if (path === 'auth/avatar' && request.method === 'GET') {
       const member = await currentMember(request);
       if (!member || !member.avatar_bytes || !member.avatar_mime) return json({ error: 'avatar_not_found' },404);
-      return new NextResponse(member.avatar_bytes as Buffer,{status:200,headers:{'content-type':String(member.avatar_mime),'cache-control':'private, no-store','x-content-type-options':'nosniff'}});
+      return new NextResponse(new Uint8Array(Buffer.from(member.avatar_bytes as Buffer)),{status:200,headers:{'content-type':String(member.avatar_mime),'cache-control':'private, no-store','x-content-type-options':'nosniff'}});
     }
     if (path === 'auth/otp/request' && request.method === 'POST') {
       const member = await currentMember(request);
