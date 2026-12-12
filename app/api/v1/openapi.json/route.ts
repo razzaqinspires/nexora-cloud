@@ -12,7 +12,7 @@ export async function GET(request: Request) {
       description: 'Private project identity and cloud control-plane API for Razzaq Ventures. Stateful routes require a provisioned PostgreSQL database.',
     },
     servers: [{ url: `${origin}/api/v1`, description: 'Current deployment origin, resolved dynamically at runtime.' }],
-    tags: [{ name: 'System' }, { name: 'Projects' }, { name: 'Administration' }, { name: 'Metrics' }, { name: 'Storage' }],
+    tags: [{ name: 'System' }, { name: 'Projects' }, { name: 'Administration' }, { name: 'Metrics' }, { name: 'Storage' }, { name: 'Members' }],
     paths: {
       '/health': {
         get: {
@@ -39,6 +39,11 @@ export async function GET(request: Request) {
           },
         },
       },
+      '/library/auth/register': { post: { tags: ['Members'], summary: 'Register a Library member', operationId: 'registerLibraryMember', security: [{ libraryIntegrationKey: [] }], responses: { '201': { description: 'Member created; opaque session token returned to the trusted Library BFF' }, '400': { description: 'Invalid registration data' }, '403': { description: 'Public registration disabled' }, '409': { description: 'Username or WhatsApp already registered' }, '429': { description: 'Rate limited' }, '503': { description: 'Database or OTP provider unavailable' } } } },
+      '/library/auth/login': { post: { tags: ['Members'], summary: 'Authenticate a Library member', operationId: 'loginLibraryMember', security: [{ libraryIntegrationKey: [] }], responses: { '200': { description: 'Member session token returned to trusted BFF' }, '401': { description: 'Invalid credentials' }, '429': { description: 'Rate limited' } } } },
+      '/library/auth/me': { get: { tags: ['Members'], summary: 'Resolve current Library member session', operationId: 'getLibraryMember', security: [{ libraryIntegrationKey: [] }, { bearerAuth: [] }], responses: { '200': { description: 'Member profile' }, '401': { description: 'Invalid or expired session' } } } },
+      '/library/auth/otp/request': { post: { tags: ['Members'], summary: 'Send WhatsApp verification code', operationId: 'requestLibraryOtp', security: [{ libraryIntegrationKey: [] }, { bearerAuth: [] }], responses: { '200': { description: 'OTP accepted by delivery webhook' }, '429': { description: 'Rate limited' }, '503': { description: 'OTP webhook unavailable' } } } },
+      '/library/auth/otp/verify': { post: { tags: ['Members'], summary: 'Verify WhatsApp OTP', operationId: 'verifyLibraryOtp', security: [{ libraryIntegrationKey: [] }, { bearerAuth: [] }], responses: { '200': { description: 'WhatsApp verified' }, '400': { description: 'Invalid or expired OTP' } } } },
       '/admin/projects': {
         post: {
           tags: ['Administration'], summary: 'Register a project (admin only; idempotent by slug)', operationId: 'registerProject', security: [{ adminToken: [] }],
@@ -77,6 +82,7 @@ export async function GET(request: Request) {
       securitySchemes: {
         bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'Nexora project API key' },
         adminToken: { type: 'apiKey', in: 'header', name: 'x-nexora-admin-token' },
+        libraryIntegrationKey: { type: 'apiKey', in: 'header', name: 'x-nexora-library-key' },
       },
       schemas: {
         MetricsIngestRequest: { type: 'object', required: ['databases'], properties: { agent: { type: 'string' }, databases: { type: 'array', maxItems: 100, items: { type: 'object', required: ['sourceKey','databaseName','sizeBytes'], properties: { sourceKey: { type: 'string' }, databaseName: { type: 'string' }, engine: { type: 'string', enum: ['postgresql','mysql','mariadb','mongodb','sqlite','redis','other'] }, provider: { type: 'string' }, location: { type: 'string' }, sizeBytes: { type: 'integer', minimum: 0 }, openConnections: { type: 'integer', minimum: 0 }, totalConnections: { type: 'integer', minimum: 0 } } } } } },
