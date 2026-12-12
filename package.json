@@ -11,7 +11,7 @@
     "doctor": "node scripts/bootstrap.mjs --doctor",
     "bootstrap:dry-run": "node scripts/bootstrap.mjs --dry-run",
     "migrate": "node scripts/migrate.mjs",
-    "test:bootstrap": "node scripts/self-test.mjs",
+    "test:bootstrap": "node scripts/self-test.mjs && node scripts/test-library-identity.mjs",
     "lint": "eslint .",
     "backup": "bash scripts/backup-postgres.sh",
     "restore:verify": "bash scripts/restore-postgres.sh",
