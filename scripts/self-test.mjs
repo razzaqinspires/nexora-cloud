@@ -25,6 +25,7 @@ const storageObjects = await read('app/api/v1/storage/objects/route.ts');
 const migrationV2 = await read('scripts/migrate.mjs');
 const dashboard = await read('components/metrics-overview.tsx');
 const libraryIdentity = await read('app/api/v1/library/[...path]/route.ts');
+const identityMigration = await read('db/migrations/003_library_identity.sql');
 assert.equal(pkg.scripts.start, 'node scripts/bootstrap.mjs', 'npm start must run the orchestrator');
 assert.ok(pkg.scripts['start:app'], 'container must have a separate non-recursive app start command');
 for (const [name, version] of Object.entries({next:'16.4.6',react:'19.3.1','react-dom':'19.3.1',pg:'8.23.1',zod:'4.6.7'})) assert.equal(pkg.dependencies[name], version, `${name} must be pinned to the reviewed version`);
@@ -76,8 +77,8 @@ assert.match(metricsSummary, /NEXORA_METRICS_PUBLIC/, 'metrics summary must be o
 assert.match(storageObjects, /storage:write/, 'file registry must require storage write scope');
 assert.match(dashboard, /Top databases/, 'dashboard must show top databases');
 assert.match(eslintConfig, /eslint-config-next\/core-web-vitals/, 'Next.js 16 flat ESLint config must exist');
-assert.match(migration, /library_member_otp_challenges/, 'migration 3 must create member OTP challenges');
-assert.match(migration, /library_member_sessions/, 'migration 3 must create opaque member sessions');
+assert.match(identityMigration, /library_member_otp_challenges/, 'migration 3 must create member OTP challenges');
+assert.match(identityMigration, /library_member_sessions/, 'migration 3 must create opaque member sessions');
 assert.match(libraryIdentity, /NEXORA_LIBRARY_INTEGRATION_KEY/, 'member API must require server-to-server integration authentication');
 assert.match(libraryIdentity, /timingSafeEqual/, 'member API must compare integration/session material in constant time');
 assert.match(libraryIdentity, /scrypt/, 'member passwords must use a memory-hard password hash');
