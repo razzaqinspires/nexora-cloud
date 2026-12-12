@@ -187,12 +187,14 @@ async function route(request: NextRequest, context: { params: Promise<{ path: st
         await db().query('UPDATE library_member_otp_challenges SET attempts=attempts+1,consumed_at=CASE WHEN attempts+1>=5 THEN NOW() ELSE consumed_at END WHERE id=$1',[challenge.rows[0].id]);
         return json({ error: 'otp_invalid' },400);
       }
-      await db().query('BEGIN');
+      const client = await db().connect();
       try {
-        await db().query('UPDATE library_member_otp_challenges SET consumed_at=NOW() WHERE id=$1',[challenge.rows[0].id]);
-        await db().query("UPDATE library_members SET whatsapp_verified_at=NOW(),status='active',updated_at=NOW() WHERE id=$1",[member.id]);
-        await db().query('COMMIT');
-      } catch (error) { await db().query('ROLLBACK').catch(()=>{}); throw error; }
+        await client.query('BEGIN');
+        await client.query('UPDATE library_member_otp_challenges SET consumed_at=NOW() WHERE id=$1',[challenge.rows[0].id]);
+        await client.query("UPDATE library_members SET whatsapp_verified_at=NOW(),status='active',updated_at=NOW() WHERE id=$1",[member.id]);
+        await client.query('COMMIT');
+      } catch (error) { await client.query('ROLLBACK').catch(()=>{}); throw error; }
+      finally { client.release(); }
       return json({ verified: true });
     }
     if (path === 'social/posts' && request.method === 'GET') {
