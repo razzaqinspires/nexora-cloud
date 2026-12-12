@@ -1,6 +1,6 @@
 # NEXORA CLOUD — Private Control Plane
 
-**Razzaq Ventures · v0.4.0 · Confidential / Internal / Proprietary**
+**Razzaq Ventures · v0.5.0 · Confidential / Internal / Proprietary**
 
 Nexora Cloud is the private infrastructure control plane intended to coordinate project identity, API access, persistent database state, and service operations for Whiskay, AISYAH/Nexora AI, Whiskay RPG, Razzaq Ventures websites, and approved internal projects.
 
@@ -32,6 +32,13 @@ Do not run `docker compose down -v` on the primary host. It deletes the named Po
 - PostgreSQL container: major 17 (`postgres:17-bookworm`).
 
 Versions were checked against the current official package sources on 14 November 2026: [Next.js](https://www.npmjs.com/package/next), [React](https://www.npmjs.com/package/react), [node-postgres](https://www.npmjs.com/package/pg), [Zod](https://www.npmjs.com/package/zod).
+
+## What v0.5.0 adds
+
+- Additive migration 003 for Library member accounts, opaque sessions, WhatsApp OTP challenges, rate-limit events, and authenticated community posts/comments/reactions.
+- Server-to-server Library API under `/api/v1/library/*`; integration keys, session/OTP peppers, and WhatsApp webhook secrets remain server-only.
+- Scrypt password hashing, hashed session tokens, short-lived OTP challenges, constant-time secret comparisons, attempt limits, and HMAC-signed OTP webhook requests.
+- Registration remains disabled until persistent PostgreSQL and a verified HTTPS WhatsApp OTP webhook are configured and tested.
 
 ## What v0.4.0 starts
 
