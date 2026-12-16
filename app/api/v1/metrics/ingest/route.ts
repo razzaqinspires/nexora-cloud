@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { authenticateProject } from '@/lib/auth';
 import { mutateVaultRecords } from '@/lib/json-database';
@@ -15,9 +16,9 @@ export async function POST(request:Request){
   await mutateVaultRecords(records=>{
    const incoming=new Map(parsed.data.databases.map(item=>[item.sourceKey,item]));
    const next=records.filter(r=>!(r.type==='database-metric'&&(r.payload as Metric).projectId===project.id));
-   for(const item of parsed.data.databases){const existing=records.find(r=>r.type==='database-metric'&&(r.payload as Metric).projectId===project.id&&(r.payload as Metric).sourceKey===item.sourceKey);next.push({id:existing?.id||crypto.randomUUID(),type:'database-metric',payload:{projectId:project.id,...item,status:'online',lastSeenAt:now,collectedAt:now},createdAt:existing?.createdAt||now,updatedAt:now});}
+   for(const item of parsed.data.databases){const existing=records.find(r=>r.type==='database-metric'&&(r.payload as Metric).projectId===project.id&&(r.payload as Metric).sourceKey===item.sourceKey);next.push({id:existing?.id||randomUUID(),type:'database-metric',payload:{projectId:project.id,...item,status:'online',lastSeenAt:now,collectedAt:now},createdAt:existing?.createdAt||now,updatedAt:now});}
    for(const old of records.filter(r=>r.type==='database-metric'&&(r.payload as Metric).projectId===project.id)){if(!incoming.has((old.payload as Metric).sourceKey)&&Date.parse((old.payload as Metric).lastSeenAt)<Date.now()-180000)next.push({...old,payload:{...(old.payload as Metric),status:'offline',openConnections:0},updatedAt:now});else if(!incoming.has((old.payload as Metric).sourceKey))next.push(old);}
-   next.push({id:crypto.randomUUID(),type:'metric-ingest',payload:{projectId:project.id,agent:parsed.data.agent,databaseCount:parsed.data.databases.length,payloadBytes,receivedAt:now} satisfies Ingest,createdAt:now,updatedAt:now});
+   next.push({id:randomUUID(),type:'metric-ingest',payload:{projectId:project.id,agent:parsed.data.agent,databaseCount:parsed.data.databases.length,payloadBytes,receivedAt:now} satisfies Ingest,createdAt:now,updatedAt:now});
    return{records:next,result:true};
   });
   return NextResponse.json({ok:true,accepted:parsed.data.databases.length,project:project.slug,receivedAt:now},{headers:{'Cache-Control':'no-store'}});
