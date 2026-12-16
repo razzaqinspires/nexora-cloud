@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createHash, createHmac, randomBytes, randomInt, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { db } from '@/lib/db';
+import type { PoolClient } from 'pg';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -52,7 +53,7 @@ function profile(row: Record<string, unknown>) {
     hasAvatar: Boolean(row.avatar_bytes), status: row.status,
   };
 }
-async function createSession(memberId: string, executor = db()) {
+async function createSession(memberId: string, executor: Pick<PoolClient, 'query'> = db()) {
   const token = sessionToken();
   await executor.query(
     'INSERT INTO library_member_sessions(member_id,token_hash,expires_at) VALUES($1,$2,$3)',
