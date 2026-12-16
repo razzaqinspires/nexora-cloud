@@ -4,7 +4,7 @@ export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export async function GET(){
  try{
-  const base=(process.env.NEXORA_JSON_DATABASE_URL||'').replace(/\\/+$/,'');
+  const base=(process.env.NEXORA_JSON_DATABASE_URL||'').replace(/\/+$/,'');
   if(!base)throw new Error('NEXORA_JSON_DATABASE_URL_not_configured');
   const upstream=await fetch(`${base}/api/health`,{cache:'no-store',signal:AbortSignal.timeout(8000)});
   const health=await upstream.json().catch(()=>({})) as {writeReady?:boolean};
