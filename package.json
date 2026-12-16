@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "prebuild": "node scripts/prebuild.mjs",
-    "build": "next build",
+    "build": "npm test && next build",
     "start": "next start",
     "test": "node scripts/test-json-storage.mjs && node scripts/test-library-identity.mjs",
     "lint": "eslint ."
