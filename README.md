@@ -1,88 +1,92 @@
-# NEXORA CLOUD — Private Control Plane
+# NEXORA CLOUD — Encrypted Git-Backed Control Plane
 
-**Razzaq Ventures · v0.5.0 · Confidential / Internal / Proprietary**
+**Razzaq Ventures · v0.6.0 · Internal / Proprietary**
 
-Nexora Cloud is the private infrastructure control plane intended to coordinate project identity, API access, persistent database state, and service operations for Whiskay, AISYAH/Nexora AI, Whiskay RPG, Razzaq Ventures websites, and approved internal projects.
+Nexora Cloud is a stateless Next.js control plane for the Razzaq Ventures ecosystem. It stores application records through the separate Nexora JSON Database API. Every private record is encrypted with AES-256-GCM before it is committed to the public Git repository.
 
-## One command on the self-hosted machine
+## Runtime stack
 
-After installing Node.js 22.x and the official Docker Engine + Compose plugin, run:
+- Next.js 16.4.6 / React 19.3.1
+- Vercel Functions for application hosting
+- Nexora JSON Database for durable versioned JSON records
+- GitHub commits for history, auditability and recovery
+- AES-256-GCM for record-level confidentiality and integrity
+- scrypt password hashing; SHA-256 digests for opaque sessions and OTP challenges
 
-```bash
-npm start
-```
+No PostgreSQL, SQLite, Supabase, Docker database, or persistent local filesystem is used by the Nexora Cloud runtime.
 
-`npm start` is the idempotent local orchestrator. The host-side bootstrap uses only Node.js built-ins; Docker builds the application image and installs the project dependencies. It creates missing `.env` configuration and strong secrets without replacing valid existing secrets, creates the backup directory, validates the host and Compose configuration, reconciles containers, waits for the database migration and app startup, then verifies the health endpoint.
+## Architecture
 
-Useful commands:
+Library BFF / Project client
+  -> Nexora Cloud API
+  -> validate request and authorize scope
+  -> decrypt encrypted vault records in server memory
+  -> apply a bounded mutation
+  -> encrypt every record with AES-256-GCM
+  -> Nexora JSON Database HTTPS API
+  -> conditional Git blob SHA update
+  -> GitHub commit + schema validation workflow
 
-```bash
-npm run doctor          # read-only host check
-npm run bootstrap:dry-run # config + prerequisites; does not start services
-npm run test:bootstrap  # static architecture/bootstrap regression checks
-npm run build           # build dashboard; runs prebuild validation first
-```
+The public repository stores ciphertext envelopes only. The encryption key and write key remain server-side environment secrets. Never expose them through NEXT_PUBLIC variables or client code.
 
-Do not run `docker compose down -v` on the primary host. It deletes the named PostgreSQL volume. Keep an offline recovery copy of `.env` and the backup encryption key. If the existing database volume is found but a critical secret is missing, bootstrap deliberately stops instead of generating credentials that cannot unlock the old data.
+## Setup
 
-## Runtime manifest
+Install Node.js 22.x, then install the pinned dependencies:
 
-- Node.js: 22.x (exact major enforced by bootstrap).
-- Next.js: 16.4.6; React / React DOM: 19.3.1; node-postgres (`pg`): 8.23.1; Zod: 4.6.7. Direct dependency versions are pinned in `package.json`.
-- PostgreSQL container: major 17 (`postgres:17-bookworm`).
+    npm install
 
-Versions were checked against the current official package sources on 14 November 2026: [Next.js](https://www.npmjs.com/package/next), [React](https://www.npmjs.com/package/react), [node-postgres](https://www.npmjs.com/package/pg), [Zod](https://www.npmjs.com/package/zod).
+Configure the following variables in the Nexora Cloud Vercel project:
 
-## What v0.5.0 adds
+- NEXORA_JSON_DATABASE_URL — HTTPS base URL of Nexora JSON Database.
+- NEXORA_JSON_DATABASE_WRITE_KEY — dedicated database API write key.
+- NEXORA_VAULT_ENCRYPTION_KEY — base64-encoded 32-byte key.
+- NEXORA_VAULT_KEY_VERSION=1.
+- NEXORA_ADMIN_TOKEN — high-entropy admin secret.
+- NEXORA_LIBRARY_INTEGRATION_KEY — shared only with the Library BFF.
+- NEXORA_SESSION_PEPPER and NEXORA_OTP_PEPPER — independent secrets.
+- NEXORA_OTP_WEBHOOK_URL and NEXORA_OTP_WEBHOOK_SECRET — private signed Whiskay-Bot webhook.
+- NEXORA_PUBLIC_REGISTRATION_ENABLED=false until live acceptance tests pass.
 
-- Additive migration 003 for Library member accounts, opaque sessions, WhatsApp OTP challenges, rate-limit events, and authenticated community posts/comments/reactions.
-- Server-to-server Library API under `/api/v1/library/*`; integration keys, session/OTP peppers, and WhatsApp webhook secrets remain server-only.
-- Scrypt password hashing, hashed session tokens, short-lived OTP challenges, constant-time secret comparisons, attempt limits, and HMAC-signed OTP webhook requests.
-- Registration remains disabled until persistent PostgreSQL and a verified HTTPS WhatsApp OTP webhook are configured and tested.
+For local development, place these values in an untracked .env.local file. Never commit secrets.
 
-## What v0.4.0 starts
+## Commands
 
-- `db`: PostgreSQL 17, private network, named persistent volume `nexora_pgdata`.
-- `migrate`: advisory-lock migration runner; creates missing roles/tables/indexes and grants runtime access; leaves existing schema and records in place.
-- `app`: Next.js dashboard and API; bound to `127.0.0.1` by default.
-- `backup`: dedicated PostgreSQL 17 + OpenSSL image; daily encrypted logical backup, HMAC authentication, decrypt/archive verification, 30-day local retention and a Docker healthcheck.
+    npm run dev
+    npm run build
+    npm start
+    npm test
+    npm run lint
 
-The app waits for the migration service to complete successfully. Compose dependency health conditions are documented by Docker. [Docker Compose service dependencies](https://docs.docker.com/reference/compose-file/services/).
+## API surface
 
-## Domain-aware API documentation
+- GET /api/v1/health
+- GET /api/v1/meta
+- GET /api/v1/openapi.json
+- POST /api/v1/admin/projects
+- GET /api/v1/me
+- POST /api/v1/metrics/ingest
+- GET /api/v1/metrics/summary
+- POST /api/v1/storage/objects
+- /api/v1/library/auth/*
+- /api/v1/library/social/*
 
-The website derives its current origin from `NEXORA_PUBLIC_URL`, the current Vercel deployment hostname (`VERCEL_URL`), the local request origin, or localhost. Preview deployments do not accidentally point to the production hostname. No deployment domain is hard-coded. Once the official domain is owned and configured, set `NEXORA_PUBLIC_URL` and redeploy; `/docs` and `/api/v1/openapi.json` resolve the matching API URLs automatically.
+## Security and recovery
 
-## Vercel transition
+- Password hashes, session digests, OTP digests, profile data, social content, API keys and telemetry are encrypted before persistence.
+- OTP codes are sent through an HMAC-signed private webhook and are not stored in plaintext.
+- The vault key must be backed up offline in a secure password manager or encrypted recovery medium. Loss of the key makes all ciphertext unreadable.
+- Key rotation requires a versioned migration that can decrypt old envelopes and re-encrypt them using the new key.
+- Git history retains old ciphertext. Removing a record from the latest document is not cryptographic erasure.
+- Media binaries do not belong in the JSON vault. Use dedicated object storage for photos and videos.
 
-Vercel can host a dashboard/API preview while the official domain and server are not ready. Vercel does not run the local Docker orchestrator or host the persistent PostgreSQL volume. Without a configured database, the dashboard can build, but stateful API routes report `503` rather than pretending that a durable database exists.
+## Capacity and operational limits
 
-For a Vercel build with an already-provisioned PostgreSQL database, set `DATABASE_URL`. To run schema migrations during build, also set `NEXORA_MIGRATE_ON_BUILD=true` and a private owner/migration URL in `NEXORA_MIGRATION_DATABASE_URL`. Enable verified TLS with `NEXORA_DATABASE_SSL=true` for remote services.
+This architecture is intentionally low-volume. Each mutation reads and rewrites a single encrypted dataset document using optimistic SHA updates. GitHub API rate limits, Vercel function duration, the 700 KB vault ceiling, and conflict retries constrain throughput. It is not a high-write transactional database. Keep avatar payloads small and move media to object storage before production use.
 
-Vercel Hobby terms restrict use to personal/non-commercial use. Confirm a plan appropriate for business use before production. See [Vercel Terms](https://vercel.com/legal/terms) and [Functions limitations](https://vercel.com/docs/functions/limitations).
+## Deployment workflow
 
-## Database durability boundary
+Changes pushed to the connected GitHub branch trigger a Vercel Preview deployment. Merge approved pull requests to the configured production branch to deploy production. The Nexora JSON Database repository has its own schema-validation workflow; the application deployment must not be considered ready until the database API health, read, conditional write, and subsequent read-back checks pass.
 
-There is no literally eternal database. v0.4.0 is designed not to auto-pause for inactivity on an owner-controlled Docker host. PostgreSQL data is kept in a named volume; a separate backup worker writes encrypted and authenticated dumps to `./backups` each day. This is a same-host backup only. Host/disk loss can destroy both database and local backups, so a second physical device or independent storage target and regular restore drills are mandatory before irreplaceable data is stored.
+Registration remains disabled until the private WhatsApp webhook and all live tests are verified.
 
-PostgreSQL supports SQL dumps and continuous archiving/PITR as separate backup strategies. This release implements verified logical dumps, not WAL archiving/PITR. See [PostgreSQL 17 Backup and Restore](https://www.postgresql.org/docs/17/backup.html).
-
-## Current limitations
-
-This is not yet a multi-node public cloud. It does not provision arbitrary project containers, provide automatic failover, off-host backup replication, object storage, API key rotation/revocation, full audit trails, metering, or rate limiting. These require a validated owner-controlled server and explicit resource/security policies.
-
-See:
-- `docs/AUTOMATED-BOOTSTRAP.md`
-- `docs/DATA-DURABILITY.md`
-- `docs/VERCEL-TRANSITION.md`
-- `docs/CONFIDENTIALITY-AND-OPERATIONS.md`
-- `docs/PRIVATE-ZERO-COST-ARCHITECTURE.md`
-
-
-## Multi-database dashboard and automatic telemetry (v0.4.0)
-
-The home dashboard includes total registered databases, online databases, aggregate size (MiB), registered file-object count, top three databases by size, and last agent sync. The local Docker stack starts `metrics-agent` automatically; it polls PostgreSQL catalogs every 60 seconds and reports to the control plane with retry/backoff. The dashboard refreshes every 30 seconds.
-
-Set `NEXORA_METRICS_PUBLIC=true` only when the dashboard/API is protected by a private network, VPN, or authenticated access gateway. It is false by default. See `docs/MULTI-DATABASE-TELEMETRY.md` for adding remote PostgreSQL locations and the limits of non-PostgreSQL adapters. Metrics sync transfers metadata only, not database contents or files.
-
-Release notes: `docs/RELEASE-NOTES-v0.4.0.md`. Multi-database telemetry: `docs/MULTI-DATABASE-TELEMETRY.md`.
+See docs/ARCHITECTURE.md and docs/LIBRARY-MEMBER-INTEGRATION.md.
