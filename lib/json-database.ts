@@ -13,7 +13,7 @@ type VaultEnvelope = {
 
 type VaultDocument = { version: string; updated_at: string; items: VaultEnvelope[] };
 export type VaultRecord<T = Record<string, unknown>> = { id: string; type: string; payload: T; createdAt: string; updatedAt: string };
-export type VaultMutation<T> = { records: VaultRecord[]; result: T };
+export type VaultMutation<T> = { records: VaultRecord<any>[]; result: T };
 
 const DATASET_ID = 'nexora-private-vault';
 const KEY_VERSION = Number.parseInt(process.env.NEXORA_VAULT_KEY_VERSION || '1', 10);
@@ -88,7 +88,7 @@ export async function findVaultRecord<T = Record<string, unknown>>(predicate: (r
   return (await listVaultRecords<T>()).find(predicate) ?? null;
 }
 
-export async function mutateVaultRecords<T>(mutator: (records: VaultRecord[]) => VaultMutation<T>): Promise<T> {
+export async function mutateVaultRecords<T>(mutator: (records: VaultRecord<any>[]) => VaultMutation<T>): Promise<T> {
   for (let attempt = 0; attempt < 6; attempt += 1) {
     const { document, sha } = await readDocument();
     const records = document.items.map(decrypt);
@@ -105,7 +105,7 @@ export async function mutateVaultRecords<T>(mutator: (records: VaultRecord[]) =>
   throw new Error('json_database_write_conflict_retry_exhausted');
 }
 
-export async function putVaultRecord<T = Record<string, unknown>>(type: string, payload: T, id = randomUUID()): Promise<VaultRecord<T>> {
+export async function putVaultRecord<T = Record<string, unknown>>(type: string, payload: T, id: string = randomUUID()): Promise<VaultRecord<T>> {
   return mutateVaultRecords((records) => {
     const now = new Date().toISOString();
     const existing = records.find((record) => record.id === id);
