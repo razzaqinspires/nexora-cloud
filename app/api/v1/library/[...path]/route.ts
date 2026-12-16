@@ -44,7 +44,7 @@ async function currentMember(request:NextRequest){
  const raw=request.headers.get('authorization')?.replace(/^Bearer\s+/i,'').trim()||'';if(raw.length<40||raw.length>200)return null;
  const tokenHash=digest(raw,pepper('NEXORA_SESSION_PEPPER'));const session=await findVaultRecord<Session>(r=>r.type==='member-session'&&r.payload.tokenHash===tokenHash&&Date.parse(r.payload.expiresAt)>Date.now());if(!session)return null;
  const member=await findVaultRecord<Member>(r=>r.type==='member'&&r.id===session.payload.memberId&&r.payload.status!=='suspended');if(!member)return null;
- await putVaultRecord<Session>('member-session',{...session.payload,lastSeenAt:new Date().toISOString()},session.id);return member;
+ if(Date.now()-Date.parse(session.payload.lastSeenAt)>5*60_000)await putVaultRecord<Session>('member-session',{...session.payload,lastSeenAt:new Date().toISOString()},session.id);return member;
 }
 async function sendOtp(phone:string,code:string,challengeId:string){
  const url=process.env.NEXORA_OTP_WEBHOOK_URL,secret=process.env.NEXORA_OTP_WEBHOOK_SECRET;if(!url||!secret||secret.length<32)throw new Error('whatsapp_otp_provider_not_configured');
