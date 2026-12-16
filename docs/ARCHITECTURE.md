@@ -1,38 +1,52 @@
-# Nexora Cloud Architecture — v0.4.0
+# Nexora Cloud Architecture — v0.6.0
 
-## Deployment model
+## Runtime model
 
-- **Self-hosted source of truth:** Docker Compose on an owner-controlled machine.
-- **PostgreSQL 17:** persistent Docker named volume `nexora_pgdata`.
-- **Migration job:** one-shot, serialized by PostgreSQL advisory lock; runs before app startup.
-- **Backup worker:** daily encrypted logical dump, HMAC sidecar, archive verification, local retention and healthcheck.
-- **Private networking:** database/migration/backup share `nexora_db`; approved project services use `nexora_private` to reach the API.
-- **Admin interface:** bound to `127.0.0.1:3000` by default.
-- **Vercel:** temporary dashboard/API preview only; no persistent database volume or Docker host there.
+Nexora Cloud is a stateless Next.js control plane. It does not run PostgreSQL, SQLite, Supabase, Docker, or a local persistent volume.
 
-## One-command start
+- Application: Next.js 16 on Vercel Functions.
+- Durable record store: the separate razzaqinspires/nexora-json-database repository.
+- Write path: server-side HTTPS API request with a dedicated write key and optimistic Git blob SHA.
+- Confidentiality: every private record is serialized and encrypted with AES-256-GCM before the API request. Git stores ciphertext envelopes only.
+- Key custody: the 32-byte vault key, JSON Database write key, integration secrets, session pepper, and OTP pepper exist only as server-side encrypted environment variables.
+- Version history: successful writes create Git commits; the database repository validation workflow checks dataset schema and integrity.
 
-`npm start` runs the local idempotent bootstrap: create missing `.env` secrets, validate host/configuration, start PostgreSQL, run migrations, start app and backup, then wait for health. Existing secret values and the named database volume are preserved. See `AUTOMATED-BOOTSTRAP.md`.
+## Data flow
 
-## API and domain resolution
+1. A trusted Library BFF or project client calls Nexora Cloud.
+2. Nexora Cloud authenticates the request and validates its payload.
+3. The service applies the mutation to the decrypted in-memory record set.
+4. Every record is encrypted independently with AES-256-GCM and authenticated additional data binding the record ID and key version.
+5. Nexora Cloud reads the current dataset SHA and submits a conditional update.
+6. On a SHA conflict, it reloads, reapplies the mutation and retries a bounded number of times.
+7. The JSON Database API commits the new ciphertext document to GitHub.
+8. The resulting commit becomes the durable revision.
 
-- Website documentation: `/docs`
-- Runtime metadata: `/api/v1/meta`
-- Machine-readable OpenAPI: `/api/v1/openapi.json`
-- Health: `/api/v1/health`
+## Dataset
 
-`NEXORA_PUBLIC_URL` is the canonical origin override. Otherwise Vercel's assigned deployment hostname or the local request hostname is used. No domain is hard-coded in source.
+The nexora-private-vault dataset stores a single versioned collection of encrypted envelopes. Its public schema accepts only opaque record ID, cipher algorithm and key version, random IV, ciphertext, authentication tag, and timestamps. No plaintext profile, password hash, session token, OTP, API key, webhook secret, or personal information is allowed in that file.
 
-## Data durability boundary
+## Security requirements
 
-- `nexora_pgdata` persists through container lifecycle changes.
-- Backups are encrypted and authenticated, but stored on the same host in v0.4.0.
-- Off-host copies, WAL archiving/PITR, host replication, and failover remain future work.
-- Do not use `docker compose down -v` or `docker volume prune` on the live host.
+- Do not expose any secret through NEXT_PUBLIC_*, client bundles, logs, or error responses.
+- Use HTTPS for both Vercel services.
+- Use high-entropy independent secrets; keep an offline encrypted recovery copy of the vault key.
+- Do not rotate the vault key without a versioned re-encryption migration.
+- Keep registration disabled until OTP delivery and full end-to-end tests pass.
+- Public repository history retains previous ciphertext revisions. Deletion from the latest dataset is not cryptographic erasure; use key rotation/cryptographic erasure policy for sensitive records.
+- The Git-backed adapter is suitable for low-volume control-plane and personal-library metadata, not high-throughput transactional workloads or large binary media. Store media bytes in separate object storage and keep only metadata here.
 
-## Current API scope
+## Operational limits
 
-Project registry, one-time API-key issuance, project identity verification, deployment metadata, health, and OpenAPI specification. Full API key rotation/revocation, rate limiting, audit trails, per-project database provisioning, storage API, and compute scheduling are not yet implemented.
+This is a Git-backed document store, not a relational database. Each write updates the versioned dataset document. Concurrent writes use optimistic SHA retries, but throughput and dataset size are constrained by GitHub Contents API and Vercel function limits. The adapter enforces a 700 KB serialized document ceiling and bounded conflict retries. Monitor commit frequency, document size, API rate limits, and retry exhaustion.
 
-## Multi-database telemetry
-The control plane now aggregates database count, online status, total MiB, registered file metadata, and the top three largest databases. A dedicated PostgreSQL agent syncs measurements every 60 seconds with retry/backoff. See MULTI-DATABASE-TELEMETRY.md.
+## Endpoints
+
+- GET /api/v1/health — live read test against Nexora JSON Database.
+- GET /api/v1/meta — deployment origin and API metadata.
+- GET /api/v1/openapi.json — OpenAPI contract.
+- POST /api/v1/admin/projects — register project and issue one-time API key.
+- GET /api/v1/me — validate project API key.
+- POST /api/v1/metrics/ingest and GET /api/v1/metrics/summary — encrypted telemetry metadata.
+- /api/v1/library/* — member identity, sessions, OTP and social records.
+- POST /api/v1/storage/objects — register object metadata; does not upload file bytes.

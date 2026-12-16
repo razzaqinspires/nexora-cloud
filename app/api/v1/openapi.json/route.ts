@@ -9,10 +9,10 @@ export async function GET(request: Request) {
     info: {
       title: 'Nexora Cloud API',
       version: '1.0.0',
-      description: 'Private project identity and cloud control-plane API for Razzaq Ventures. Stateful routes require a provisioned PostgreSQL database.',
+      description: 'Private project identity and cloud control-plane API for Razzaq Ventures. Stateful routes use encrypted records in Nexora JSON Database.',
     },
     servers: [{ url: `${origin}/api/v1`, description: 'Current deployment origin, resolved dynamically at runtime.' }],
-    tags: [{ name: 'System' }, { name: 'Projects' }, { name: 'Administration' }, { name: 'Metrics' }, { name: 'Storage' }],
+    tags: [{ name: 'System' }, { name: 'Projects' }, { name: 'Administration' }, { name: 'Metrics' }, { name: 'Storage' }, { name: 'Members' }],
     paths: {
       '/health': {
         get: {
@@ -39,6 +39,11 @@ export async function GET(request: Request) {
           },
         },
       },
+      '/library/auth/register': { post: { tags: ['Members'], summary: 'Register a Library member', operationId: 'registerLibraryMember', security: [{ libraryIntegrationKey: [] }], responses: { '201': { description: 'Member created; opaque session token returned to the trusted Library BFF' }, '400': { description: 'Invalid registration data' }, '403': { description: 'Public registration disabled' }, '409': { description: 'Username or WhatsApp already registered' }, '429': { description: 'Rate limited' }, '503': { description: 'Database or OTP provider unavailable' } } } },
+      '/library/auth/login': { post: { tags: ['Members'], summary: 'Authenticate a Library member', operationId: 'loginLibraryMember', security: [{ libraryIntegrationKey: [] }], responses: { '200': { description: 'Member session token returned to trusted BFF' }, '401': { description: 'Invalid credentials' }, '429': { description: 'Rate limited' } } } },
+      '/library/auth/me': { get: { tags: ['Members'], summary: 'Resolve current Library member session', operationId: 'getLibraryMember', security: [{ libraryIntegrationKey: [] }, { bearerAuth: [] }], responses: { '200': { description: 'Member profile' }, '401': { description: 'Invalid or expired session' } } } },
+      '/library/auth/otp/request': { post: { tags: ['Members'], summary: 'Send WhatsApp verification code', operationId: 'requestLibraryOtp', security: [{ libraryIntegrationKey: [] }, { bearerAuth: [] }], responses: { '200': { description: 'OTP accepted by delivery webhook' }, '429': { description: 'Rate limited' }, '503': { description: 'OTP webhook unavailable' } } } },
+      '/library/auth/otp/verify': { post: { tags: ['Members'], summary: 'Verify WhatsApp OTP', operationId: 'verifyLibraryOtp', security: [{ libraryIntegrationKey: [] }, { bearerAuth: [] }], responses: { '200': { description: 'WhatsApp verified' }, '400': { description: 'Invalid or expired OTP' } } } },
       '/admin/projects': {
         post: {
           tags: ['Administration'], summary: 'Register a project (admin only; idempotent by slug)', operationId: 'registerProject', security: [{ adminToken: [] }],
@@ -48,7 +53,7 @@ export async function GET(request: Request) {
             '200': { description: 'Project already exists. No new API key was issued.', content: { 'application/json': { schema: { $ref: '#/components/schemas/ProjectExistingResponse' } } } },
             '400': { description: 'Invalid request body', content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } } },
             '401': { description: 'Admin authentication failed', content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } } },
-            '503': { description: 'Persistent PostgreSQL database not configured or unavailable', content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } } },
+            '503': { description: 'Nexora JSON Database unavailable', content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } } },
           },
         },
       },
@@ -57,13 +62,13 @@ export async function GET(request: Request) {
         post: {
           tags: ['Metrics'], summary: 'Ingest normalized database telemetry from a project agent', operationId: 'ingestDatabaseMetrics', security: [{ bearerAuth: [] }],
           requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/MetricsIngestRequest' } } } },
-          responses: { '200': { description: 'Metrics accepted' }, '400': { description: 'Invalid metrics payload' }, '401': { description: 'Invalid project API key' }, '403': { description: 'Missing metrics:write scope' }, '503': { description: 'Metrics database unavailable' } },
+          responses: { '200': { description: 'Metrics accepted' }, '400': { description: 'Invalid metrics payload' }, '401': { description: 'Invalid project API key' }, '403': { description: 'Missing metrics:write scope' }, '503': { description: 'Metrics storage unavailable' } },
         },
       },
       '/metrics/summary': {
         get: {
           tags: ['Metrics'], summary: 'Get aggregate database, size, file and top-three metrics', operationId: 'getMetricsSummary',
-          responses: { '200': { description: 'Aggregate telemetry summary' }, '404': { description: 'Disabled unless explicitly enabled behind private access' }, '503': { description: 'Persistent database unavailable' } },
+          responses: { '200': { description: 'Aggregate telemetry summary' }, '404': { description: 'Disabled unless explicitly enabled behind private access' }, '503': { description: 'Nexora JSON Database unavailable' } },
         },
       },
       '/storage/objects': {
@@ -77,6 +82,7 @@ export async function GET(request: Request) {
       securitySchemes: {
         bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'Nexora project API key' },
         adminToken: { type: 'apiKey', in: 'header', name: 'x-nexora-admin-token' },
+        libraryIntegrationKey: { type: 'apiKey', in: 'header', name: 'x-nexora-library-key' },
       },
       schemas: {
         MetricsIngestRequest: { type: 'object', required: ['databases'], properties: { agent: { type: 'string' }, databases: { type: 'array', maxItems: 100, items: { type: 'object', required: ['sourceKey','databaseName','sizeBytes'], properties: { sourceKey: { type: 'string' }, databaseName: { type: 'string' }, engine: { type: 'string', enum: ['postgresql','mysql','mariadb','mongodb','sqlite','redis','other'] }, provider: { type: 'string' }, location: { type: 'string' }, sizeBytes: { type: 'integer', minimum: 0 }, openConnections: { type: 'integer', minimum: 0 }, totalConnections: { type: 'integer', minimum: 0 } } } } } },
