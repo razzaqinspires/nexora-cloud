@@ -12,7 +12,7 @@ const admin=read('app/api/v1/admin/projects/route.ts');
 assert.equal(pkg.dependencies.pg,undefined,'PostgreSQL runtime dependency must be removed');
 assert.equal(pkg.devDependencies['@types/pg'],undefined,'PostgreSQL types must be removed');
 for(const token of ['aes-256-gcm','createCipheriv','createDecipheriv','NEXORA_VAULT_ENCRYPTION_KEY','NEXORA_JSON_DATABASE_WRITE_KEY','expectedSha','mutateVaultRecords'])assert.ok(adapter.includes(token),`missing storage contract: ${token}`);
-for(const [name,source] of Object.entries({auth,health,metrics,summary,storage,admin}))assert.doesNotMatch(source,/from ['"]pg['"]|\\bDATABASE_URL\\b|db\(\)\.query|\.connect\(\)/,`${name} must not depend on PostgreSQL`);
+for(const [name,source] of Object.entries({auth,health,metrics,summary,storage,admin}))assert.doesNotMatch(source,/from ['"]pg['"]|\bDATABASE_URL\b|db\(\)\.query|\.connect\(\)/,`${name} must not depend on PostgreSQL`);
 assert.match(auth,/project-api-key/);
 assert.match(metrics,/database-metric/);
 assert.match(summary,/listVaultRecords/);
