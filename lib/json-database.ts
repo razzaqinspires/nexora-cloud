@@ -94,10 +94,18 @@ export async function mutateVaultRecords<T>(mutator: (records: VaultRecord<any>[
     const records = document.items.map(decrypt);
     const mutation = mutator(records);
     const now = new Date().toISOString();
+    const compacted = mutation.records.filter((record) => {
+      const payload = record.payload as Record<string, unknown>;
+      if (record.type === 'member-session') return Date.parse(String(payload.expiresAt || 0)) > Date.now();
+      if (record.type === 'member-otp') return Date.parse(String(payload.expiresAt || 0)) > Date.now() - 24 * 60 * 60 * 1000;
+      if (record.type === 'member-auth-event') return Date.parse(String(payload.createdAt || record.createdAt)) > Date.now() - 24 * 60 * 60 * 1000;
+      if (record.type === 'metric-ingest') return Date.parse(String(payload.receivedAt || record.createdAt)) > Date.now() - 30 * 24 * 60 * 60 * 1000;
+      return true;
+    });
     const next: VaultDocument = {
       version: '1.0.0',
       updated_at: now,
-      items: mutation.records.map((record) => encrypt(record)),
+      items: compacted.map((record) => encrypt(record)),
     };
     if (Buffer.byteLength(JSON.stringify(next)) > 700_000) throw new Error('json_database_vault_size_limit');
     if (await commit(next, sha)) return mutation.result;
