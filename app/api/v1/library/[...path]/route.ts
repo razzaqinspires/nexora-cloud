@@ -63,9 +63,15 @@ async function route(request:NextRequest,context:{params:Promise<{path:string[]}
    if(fullName.length<2||!/^[a-z][a-z0-9]{3,23}$/.test(username)||!/^\+[1-9][0-9]{7,14}$/.test(whatsapp)||!/^\d{4}-\d{2}-\d{2}$/.test(birthDate)||password.length<12||password.length>128||!/[a-z]/.test(password)||!/[A-Z]/.test(password)||!/[0-9]/.test(password)||!/[^A-Za-z0-9]/.test(password)||password!==confirm)return json({error:'invalid_registration_data'},400);
    if(!await rateAllowed(whatsapp,'register',3,60))return json({error:'registration_rate_limited'},429);
    let avatarMime:string|null=null,avatarBase64:string|null=null;if(avatarDataUrl){const match=/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(avatarDataUrl);if(!match)return json({error:'invalid_avatar'},400);const bytes=Buffer.from(match[2],'base64');if(!bytes.length||bytes.length>96*1024)return json({error:'avatar_too_large'},413);avatarMime=match[1];avatarBase64=bytes.toString('base64');}
-   const duplicate=await findVaultRecord<Member>(r=>r.type==='member'&&(r.payload.username===username||r.payload.whatsappE164===whatsapp));if(duplicate)return json({error:'username_or_whatsapp_already_registered'},409);
-   const member=await putVaultRecord<Member>('member',{fullName,username,whatsappE164:whatsapp,birthDate,passwordHash:await hashPassword(password),avatarMime,avatarBase64,whatsappVerifiedAt:null,status:'pending_verification'});
-   const token=await createSession(member.id);return json({created:true,sessionToken:token,verificationRequired:true},201);
+   const passwordHash=await hashPassword(password),memberId=randomUUID(),token=sessionToken(),now=new Date().toISOString();
+   const created=await mutateVaultRecords(records=>{
+    if(records.some(r=>r.type==='member'&&((r.payload as Member).username===username||(r.payload as Member).whatsappE164===whatsapp)))return{records,result:false};
+    const memberRecord:VaultRecord<Member>={id:memberId,type:'member',payload:{fullName,username,whatsappE164:whatsapp,birthDate,passwordHash,avatarMime,avatarBase64,whatsappVerifiedAt:null,status:'pending_verification'},createdAt:now,updatedAt:now};
+    const sessionRecord:VaultRecord<Session>={id:randomUUID(),type:'member-session',payload:{memberId,tokenHash:digest(token,pepper('NEXORA_SESSION_PEPPER')),expiresAt:new Date(Date.now()+SESSION_TTL_MS).toISOString(),lastSeenAt:now},createdAt:now,updatedAt:now};
+    return{records:[...records,memberRecord,sessionRecord],result:true};
+   });
+   if(!created)return json({error:'username_or_whatsapp_already_registered'},409);
+   return json({created:true,sessionToken:token,verificationRequired:true},201);
   }
   if(path==='auth/login'&&request.method==='POST'){
    const body=await readBody(request),username=text(body.username,24).toLowerCase(),password=typeof body.password==='string'?body.password:'';if(!username||!password)return json({error:'invalid_credentials'},400);
